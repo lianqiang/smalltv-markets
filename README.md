@@ -4,7 +4,7 @@ A market display for the **GeekMagic SmallTV PRO** with the original ESP32, 8 MB
 
 <img alt="BTC perpetual price, candles and volume" src="preview/btc.png" width="240"> <img alt="TSLA perpetual price, candles and volume" src="preview/tsla.png" width="240">
 
-These are snapshots from the firmware renderer using recorded market data. **Experimental. The build and rendering have been checked on a computer. Physical display, touch, Wi-Fi and OTA still need testing on hardware.**
+These are snapshots from the firmware renderer using recorded market data. **Experimental.** On one SmallTV PRO originally running V3.4.88EN, we tested Wi-Fi setup, long-press setup entry, stock app backup and OTA updates. Stock restore remains untested on hardware.
 
 ## What the screen shows
 
@@ -26,7 +26,7 @@ The app image is `.pio/build/smalltv-pro/firmware.bin`. The build targets two 0x
 
 ## Before installing
 
-**This replaces the stock apps.** Check your board revision, wiring and partition layout first. Other SmallTV models, including Ultra, are incompatible. Make a full 8 MB serial backup and keep it private. It may contain Wi-Fi credentials. A failed first boot can require opening the case and using a 3.3 V USB-UART adapter. The USB-C port supplies power only. Keep power stable during writes.
+**Each update overwrites the inactive app slot.** Check your board revision, wiring and partition layout first. Other SmallTV models, including Ultra, are incompatible. Make a full 8 MB serial backup and keep it private. It may contain Wi-Fi credentials. A failed first boot can require opening the case and using a 3.3 V USB-UART adapter. The USB-C port supplies power only. Keep power stable during writes.
 
 See the [PRO hardware and recovery notes](https://giovi321.github.io/smalltv-mod/getting-started/flashing/#smalltv-pro-classic-esp32-8-mb), a [community report on custom OTA](https://github.com/GeekMagicClock/smalltv-pro/issues/207) and the [vendor firmware repository](https://github.com/GeekMagicClock/smalltv-pro). This is an independent project.
 
