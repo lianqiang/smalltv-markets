@@ -4,9 +4,11 @@
 #include "market.h"
 
 namespace screen {
-enum Ink { Base, White, Muted, Line, Up, Down, UpDim, DownDim, Accent, Warning };
+enum Ink { Base, White, Muted, Line, Up, Down, UpDim, DownDim, Accent, Warning,
+           UpTint, DownTint, Grid, Guide };
 constexpr uint16_t palette[] = {
-    0x0862, 0xf7bf, 0x94d5, 0x21a8, 0x3f34, 0xfbad, 0x1269, 0x6188, 0x85ff, 0xfda6
+    0x0862, 0xf7bf, 0x94d5, 0x21a8, 0x2f35, 0xfb0d, 0x13ac, 0x89a8, 0x85ff, 0xfda6,
+    0x09a5, 0x40e5, 0x1926, 0x63d2
 };
 
 extern GFXcanvas8 canvas;
