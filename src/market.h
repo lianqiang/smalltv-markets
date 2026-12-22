@@ -59,6 +59,21 @@ inline bool validSymbol(const char *symbol) {
     return true;
 }
 
+inline bool readNumber(JsonVariantConst field, float &value) {
+    if (const char *text = field.as<const char *>()) {
+        char *end;
+        value = strtof(text, &end);
+        if (end == text || *end) {
+            return false;
+        }
+    } else if (field.is<float>()) {
+        value = field.as<float>();
+    } else {
+        return false;
+    }
+    return std::isfinite(value);
+}
+
 // Binance sends quote volume at index 7. The bridge returns it at index 5.
 inline bool parseBars(JsonArrayConst rows, bool bridge, uint32_t now, uint32_t period, Chart &out) {
     out.count = 0;
@@ -68,7 +83,7 @@ inline bool parseBars(JsonArrayConst rows, bool bridge, uint32_t now, uint32_t p
     Chart next{};
     for (JsonArrayConst row : rows) {
         const int volumeIndex = bridge ? 5 : 7;
-        if (row.size() <= size_t(volumeIndex) || row[volumeIndex].isNull()) {
+        if (row.size() <= size_t(volumeIndex) || !row[0].is<uint64_t>()) {
             return false;
         }
         const uint64_t ms = row[0].as<uint64_t>();
@@ -79,20 +94,13 @@ inline bool parseBars(JsonArrayConst rows, bool bridge, uint32_t now, uint32_t p
         if (next.count && start != next.start + period) {
             return false;
         }
-        const char *volumeText = row[volumeIndex].as<const char *>();
-        if (volumeText) {
-            char *end;
-            strtof(volumeText, &end);
-            if (end == volumeText || *end) {
-                return false;
-            }
-        } else if (!row[volumeIndex].is<float>()) {
+        Candle b;
+        if (!readNumber(row[1], b.open) || !readNumber(row[2], b.high) || !readNumber(row[3], b.low) ||
+            !readNumber(row[4], b.close) || !readNumber(row[volumeIndex], b.volume)) {
             return false;
         }
-        Candle b{row[1].as<float>(), row[2].as<float>(), row[3].as<float>(),
-                 row[4].as<float>(), row[volumeIndex].as<float>()};
-        if (!(b.low > 0 && b.low <= b.open && b.low <= b.close && b.high >= b.open &&
-              b.high >= b.close && std::isfinite(b.high) && b.volume >= 0 && std::isfinite(b.volume))) {
+        if (b.low <= 0 || b.low > b.open || b.low > b.close ||
+            b.high < b.open || b.high < b.close || b.volume < 0) {
             return false;
         }
         next.bars[next.count++] = b;
