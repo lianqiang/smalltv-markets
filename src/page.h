@@ -113,7 +113,11 @@ async function pairRequest(body) {
       timer = setTimeout(lock, 90000)
     } else if (response.ok) {
       clearTimeout(timer)
-      await loadSettings()
+      verify.hidden = true
+      notice.value = 'Paired. Loading settings…'
+      await loadSettings().catch(() => {
+        notice.value = 'Paired. Reload this page to view your settings.'
+      })
     } else {
       notice.value = await response.text()
     }
@@ -167,8 +171,16 @@ async function readSettings() {
   return config
 }
 async function loadSettings() {
-  const config = await readSettings()
+  let config
+  try {
+    config = await readSettings()
+  } catch (error) {
+    if (!lan) throw error
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    config = await readSettings()
+  }
   if (!config) return
+  notice.value = ''
   pair.hidden = true
   manage.hidden = false
   logout.hidden = !lan
