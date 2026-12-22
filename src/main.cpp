@@ -162,6 +162,8 @@ void setup() {
         baseline += touchRead(Touch) / 24.0f;
         delay(10);
     }
+    // Keep the radio awake for replies during TLS handshakes.
+    WiFi.setSleep(false);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     WiFi.begin(cfg.ssid, cfg.password);
