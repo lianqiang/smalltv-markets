@@ -3,6 +3,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include <algorithm>
 #include "setup.h"
 #include "screen.h"
 #include "page.h"
@@ -24,10 +25,89 @@ void error(const char *message) {
     server.send(400, "text/plain", message);
 }
 
-void restart() {
-    server.send(200, "text/plain", "Done. Reconnecting to Wi-Fi.");
+void restart(const char *message = "Done. Reconnecting to Wi-Fi.") {
+    server.send(200, "text/plain", message);
     delay(500);
     ESP.restart();
+}
+
+const esp_partition_t *otherSlot() {
+    const auto *running = esp_ota_get_running_partition();
+    const auto *other = esp_ota_get_next_update_partition(nullptr);
+    auto valid = [](const esp_partition_t *p) {
+        return p && p->type == ESP_PARTITION_TYPE_APP && p->size == 0x220000 &&
+               ((p->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 && p->address == 0x10000) ||
+                (p->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1 && p->address == 0x230000));
+    };
+    return valid(running) && valid(other) && running->address != other->address ? other : nullptr;
+}
+
+struct StockImage {
+    const char *version;
+    size_t bytes;
+    const char *digest;
+};
+
+const StockImage *stockImage(const esp_partition_t *slot) {
+    // ESP-IDF verifies the embedded app digest, which excludes the 32-byte trailer.
+    static constexpr StockImage releases[] = {
+        {"V3.4.88EN", 2057888, "42caaac0b4ea27eebd15f93bd447945b92d1f598f750109d597ee6702875ba7b"},
+        {"V3.4.82EN", 1961328, "082e0c8efa8eaf0547953c85784fec89c108e662fc6acbadd8fe2f9ea4ffe7f0"},
+        {"V3.4.80EN", 1936192, "10cd6a1f02f5e6f43e3b21d15d6ab1ce2d42e0193b74c73d3c7ccb2ec9d7ecc7"},
+    };
+    uint8_t digest[32];
+    if (!slot || esp_partition_get_sha256(slot, digest) != ESP_OK) {
+        return nullptr;
+    }
+    char hex[65];
+    for (size_t i = 0; i < sizeof(digest); ++i) {
+        snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+    }
+    for (const auto &release : releases) {
+        if (release.bytes <= slot->size && !strcmp(hex, release.digest)) {
+            return &release;
+        }
+    }
+    return nullptr;
+}
+
+const StockImage *requestedStock(const esp_partition_t *slot) {
+    const auto *stock = allowed() && !upload ? stockImage(slot) : nullptr;
+    return stock && server.arg("version") == stock->version ? stock : nullptr;
+}
+
+void backupStock() {
+    const auto *slot = otherSlot();
+    const auto *stock = requestedStock(slot);
+    if (!stock) {
+        return error("No matching stock image. Reload setup.");
+    }
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendHeader("Content-Disposition", String("attachment; filename=FW_SmallTV-PRO_") + stock->version + ".bin");
+    server.setContentLength(stock->bytes);
+    server.send(200, "application/octet-stream", "");
+    WiFiClient client = server.client();
+    uint8_t buf[1460];
+    for (size_t offset = 0; offset < stock->bytes;) {
+        size_t n = std::min(sizeof(buf), stock->bytes - offset);
+        if (esp_partition_read(slot, offset, buf, n) != ESP_OK || client.write(buf, n) != n) {
+            client.stop();
+            return;
+        }
+        offset += n;
+    }
+    started = millis();
+}
+
+void restoreStock() {
+    const auto *slot = otherSlot();
+    if (!requestedStock(slot)) {
+        return error("No matching stock image. Reload setup.");
+    }
+    if (esp_ota_set_boot_partition(slot) != ESP_OK) {
+        return error("Could not select stock firmware. The display has not restarted.");
+    }
+    restart("Restarting into GeekMagic firmware.");
 }
 
 void settings() {
@@ -46,6 +126,10 @@ void settings() {
     json["alert"] = saved->alert;
     json["brightness"] = saved->brightness;
     json["rotate"] = saved->rotate;
+    if (const auto *stock = stockImage(otherSlot())) {
+        json["stock"] = stock->version;
+        json["stockBytes"] = stock->bytes;
+    }
     String body;
     serializeJson(json, body);
     server.sendHeader("Cache-Control", "no-store");
@@ -141,10 +225,13 @@ void receiveImage() {
     HTTPUpload &file = server.upload();
     if (file.status == UPLOAD_FILE_START) {
         cancelUpload();
-        target = esp_ota_get_next_update_partition(nullptr);
+        target = otherSlot();
         if (file.name != "firmware" || !file.filename.endsWith(".bin") ||
-            file.filename.endsWith(".factory.bin") || !target || target->size != 0x220000 ||
-            (target->address != 0x10000 && target->address != 0x230000)) {
+            file.filename.endsWith(".factory.bin") || !target) {
+            return;
+        }
+        const auto *stock = stockImage(target);
+        if (server.header("X-Replace-Slot") != (stock ? stock->version : "unverified")) {
             return;
         }
         if (esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &upload) != ESP_OK) {
@@ -165,7 +252,7 @@ void receiveImage() {
 void install() {
     if (!allowed() || !complete || esp_ota_set_boot_partition(target) != ESP_OK) {
         cancelUpload();
-        return error("Update rejected. Check the PRO app image and partition layout.");
+        return error("Update failed. Recheck the other slot before retrying.");
     }
     restart();
 }
@@ -208,13 +295,15 @@ void startSetup(Settings &cfg) {
         ESP.restart();
     }
     screen::setupPage(name, pass, cfg.ssid[0]);
-    const char *headers[] = {"X-Setup"};
-    server.collectHeaders(headers, 1);
+    const char *headers[] = {"X-Setup", "X-Replace-Slot"};
+    server.collectHeaders(headers, 2);
     server.on("/", HTTP_GET, []() {
         server.sendHeader("X-Frame-Options", "DENY");
         server.send_P(200, "text/html; charset=utf-8", settingsPage);
     });
     server.on("/settings", HTTP_GET, settings);
+    server.on("/stock.bin", HTTP_GET, backupStock);
+    server.on("/restore", HTTP_POST, restoreStock);
     server.on("/save", HTTP_POST, save);
     server.on("/update", HTTP_POST, install, receiveImage);
     server.begin();

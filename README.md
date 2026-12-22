@@ -37,9 +37,20 @@ When ready, use **System → Firmware Update** in the stock web interface and se
 1. Join the **Markets-XXXX** Wi-Fi network with the random password shown on the display. Stay connected even if your phone warns that the network has no internet.
 2. Open <http://192.168.4.1/>. Enter your 2.4 GHz network and up to eight comma-separated symbols without the USDT suffix. Save to restart. The device needs DNS and NTP as well as access to the selected feed.
 3. Tap the top to advance. Hold for three seconds to restart in setup mode. You can change brightness, cycle time, alerts and the data source here. Leave both network fields blank to keep an existing connection.
-4. The setup page is only available on the device hotspot. To update again, open **Firmware update** there and upload a trusted app image. The updater checks image integrity but does not authenticate the publisher.
+4. The setup page is only available on the device hotspot. Before another update, check **Stock firmware** below. The updater checks image integrity but does not authenticate the publisher.
 
 If initial Wi-Fi association fails for 90 seconds, the device reopens setup. With a saved network it retries normal operation after five minutes. Keep fingers off the touch pad while it calibrates at startup.
+
+## Back up or restore the stock app
+
+Install this build directly from the vendor updater to keep the current stock app in the other OTA slot. The feature is accessible only after Markets boots. It cannot rescue a failed first boot.
+
+In **Stock firmware**, Markets checks the other slot against [GeekMagic PRO releases](https://github.com/GeekMagicClock/smalltv-pro/tree/main/firmware) V3.4.88EN, V3.4.82EN and V3.4.80EN. Both actions require a matching ESP32 image digest and the expected two-slot layout. Unknown or damaged images leave both actions unavailable.
+
+- **Download backup** saves the verified app as a `.bin` file. It excludes unused space, the bootloader, partition table, settings and media. Keep a separate full serial backup for complete recovery.
+- **Restore stock firmware** asks for confirmation, checks the app again, selects that slot and restarts. The setup hotspot disconnects. This leaves the Markets app in its slot and does not reset device data.
+
+**A second OTA upload from Markets can erase the stock app even if the upload fails.** To keep one-click recovery, restore stock first and install the next Markets build from the vendor updater. If you choose to overwrite the other slot in **Firmware update**, save the backup first. You can upload that trusted backup later through **Firmware update** while Markets still boots.
 
 ## Optional tickers.watch bridge
 

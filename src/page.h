@@ -19,6 +19,10 @@ input:focus,select:focus{outline:2px solid #96dcff}input[type=range]{padding:0;a
 button{font-weight:650;background:#9adfff;color:#0a1723;border:0;margin:20px 0 0;cursor:pointer}
 button:disabled{opacity:.5}button.secondary{background:#203146;color:#c4e9ff}
 details{margin-top:26px}summary{cursor:pointer;color:#bed2e5}output{color:#96dcff}
+#stock{margin-top:26px;border-top:1px solid #2c3541;padding-top:20px}
+#stock button{margin-top:12px}#restore{background:transparent;border:1px solid #50647b;color:#d9e6f4}
+#replace{display:flex;gap:10px;align-items:flex-start;color:#ffc582}
+input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 #notice:not(:empty){position:sticky;bottom:10px;padding:12px 16px;background:#d6edff;color:#0a1723;border-radius:10px;display:block;margin-top:16px}
 </style>
 <header><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path stroke="#83dcff" stroke-width="2" d="M6 13v21M18 5v21M30 2v17"/><path stroke="#83dcff" stroke-width="6" d="M6 17v12M18 10v9M30 6v8"/></svg><h1>SmallTV Markets</h1></header>
@@ -39,11 +43,21 @@ details{margin-top:26px}summary{cursor:pointer;color:#bed2e5}output{color:#96dcf
 <label>Rotate symbols<select name="rotate"><option value="0">Tap to switch</option><option value="10">Every 10 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option></select></label>
 <button disabled>Save and restart</button>
 </form>
+<section id="stock">
+<h2>Stock firmware</h2>
+<p id="stockState">Checking the other app slot…</p>
+<div id="recovery" hidden>
+<small>Backup includes only the original app. Settings, media and the bootloader are excluded.</small>
+<button type="button" id="backup" class="secondary">Download backup</button>
+<button type="button" id="restore">Restore stock firmware</button>
+</div>
+</section>
 <details><summary>Firmware update</summary>
 <form id="ota" action="/update" method="post" enctype="multipart/form-data">
 <p>Use a trusted SmallTV PRO app image. Keep power connected until the display restarts.</p>
 <label>App image<input name="firmware" type="file" accept=".bin" required></label>
-<button class="secondary">Install firmware</button>
+<label id="replace"><input type="checkbox" required>I understand that uploading erases the other app slot and any stock recovery copy in it.</label>
+<button class="secondary" disabled>Install firmware</button>
 </form></details>
 <output id="notice" role="status"></output>
 <script>
@@ -51,6 +65,9 @@ const prefs = document.querySelector('#prefs')
 const fields = prefs.elements
 const source = document.querySelector('#source')
 const notice = document.querySelector('#notice')
+const buttons = document.querySelectorAll('button')
+let stock
+let stockBytes
 function updateFields() {
   const local = source.selectedIndex === 1
   document.querySelector('#bridge').hidden = !local
@@ -59,9 +76,22 @@ function updateFields() {
   document.querySelector('#level').value = fields.brightness.value + '%'
 }
 source.onchange = fields.brightness.oninput = updateFields
-async function loadSettings() {
+async function readSettings() {
   const response = await fetch('/settings')
+  if (!response.ok) {
+    throw new Error('Settings unavailable')
+  }
   const config = await response.json()
+  stock = config.stock
+  stockBytes = config.stockBytes
+  document.querySelector('#stockState').textContent = stock
+    ? 'GeekMagic ' + stock + ' verified in the other app slot.'
+    : 'No verified GeekMagic app found. Backup and restore are unavailable.'
+  document.querySelector('#recovery').hidden = !stock
+  return config
+}
+async function loadSettings() {
+  const config = await readSettings()
   if (config.saved) {
     document.querySelector('#network').textContent = 'Leave both fields blank to keep the saved network.'
   }
@@ -71,39 +101,78 @@ async function loadSettings() {
   }
   source.selectedIndex = config.bridge ? 1 : 0
   updateFields()
-  prefs.querySelector('button').disabled = false
+  for (const button of buttons) {
+    button.disabled = false
+  }
 }
 loadSettings().catch(() => {
   notice.value = 'Join the screen’s setup network and reload this page.'
 })
-for (const form of document.forms) {
-  form.onsubmit = async (event) => {
-    event.preventDefault()
-    const ota = form.id === 'ota'
-    if (ota && !confirm('Replace the installed firmware and restart?')) {
-      return
-    }
-    const data = new FormData(form)
-    const buttons = document.querySelectorAll('button')
-    for (const button of buttons) {
-      button.disabled = true
-    }
-    notice.value = ota ? 'Installing… Keep power connected.' : 'Saving…'
-    try {
-      const response = await fetch(form.action, {
-        method: 'POST', headers: {'X-Setup': '1'},
-        body: ota ? data : new URLSearchParams(data)
-      })
+async function request(url, message, body, extra = {}) {
+  for (const button of buttons) {
+    button.disabled = true
+  }
+  if (url === '/update') {
+    document.querySelector('#replace input').checked = false
+    document.querySelector('#recovery').hidden = true
+    document.querySelector('#stockState').textContent = 'Replacing the other app slot…'
+  }
+  notice.value = message
+  try {
+    const response = await fetch(url, {
+      method: body ? 'POST' : 'GET', headers: {'X-Setup': '1', ...extra}, body
+    })
+    if (response.ok && !body) {
+      const file = await response.blob()
+      if (file.size !== stockBytes || file.type !== 'application/octet-stream') {
+        throw new Error('Incomplete backup')
+      }
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = 'FW_SmallTV-PRO_' + stock + '.bin'
+      link.click()
+      setTimeout(() => { URL.revokeObjectURL(link.href) }, 60000)
+      notice.value = 'Download ready. Keep the .bin file somewhere safe.'
+    } else {
       notice.value = await response.text()
       if (response.ok) {
         return
       }
+    }
+  } catch {
+    notice.value = body ? 'Connection lost. Check the display before retrying.' : 'Backup incomplete. Please retry.'
+  }
+  if (url === '/update' || url === '/restore') {
+    try {
+      await readSettings()
     } catch {
-      notice.value = 'Connection lost. Check the display before retrying.'
+      document.querySelector('#recovery').hidden = true
+      document.querySelector('#stockState').textContent = 'Could not verify the other slot. Reload setup.'
+      prefs.querySelector('button').disabled = false
+      return
     }
-    for (const button of buttons) {
-      button.disabled = false
-    }
+  }
+  for (const button of buttons) {
+    button.disabled = false
+  }
+}
+document.querySelector('#backup').onclick = () => {
+  request('/stock.bin?version=' + encodeURIComponent(stock), 'Reading stock firmware…')
+}
+document.querySelector('#restore').onclick = () => {
+  if (confirm('Restart into GeekMagic ' + stock + '? Markets will stop and the setup hotspot will disconnect.')) {
+    request('/restore', 'Checking stock firmware…', new URLSearchParams({version: stock}))
+  }
+}
+prefs.onsubmit = event => {
+  event.preventDefault()
+  request('/save', 'Saving…', new URLSearchParams(new FormData(prefs)))
+}
+document.querySelector('#ota').onsubmit = event => {
+  event.preventDefault()
+  if (confirm('Overwrite the other app slot and restart? This removes any one-click recovery copy.')) {
+    request('/update', 'Installing… Keep power connected.', new FormData(event.target),
+      {'X-Replace-Slot': stock || 'unverified'})
   }
 }
 </script></html>)HTML";
