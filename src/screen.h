@@ -11,5 +11,6 @@ constexpr uint16_t palette[] = {
 
 extern GFXcanvas8 canvas;
 void setupPage(const char *network, const char *password, bool saved);
+void pairPage(const char *hostname, const char *fingerprint, uint32_t code);
 void market(const Settings &cfg, int index, const Chart &chart, const char *status, bool alert);
 }

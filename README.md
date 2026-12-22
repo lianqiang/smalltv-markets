@@ -37,9 +37,18 @@ When ready, use **System → Firmware Update** in the stock web interface and se
 1. Join the **Markets-XXXX** Wi-Fi network with the random 8-digit password on the display. Include any leading zeros. Each setup session generates a new password. Stay connected even if your phone warns that the network has no internet.
 2. Open <http://192.168.4.1/>. Enter your 2.4 GHz network and up to eight comma-separated symbols without the USDT suffix. Save to restart. The device needs DNS and NTP as well as access to the selected feed.
 3. Tap the top to advance. Hold for three seconds to restart in setup mode. You can change brightness, cycle time, alerts and the data source here. Leave both network fields blank to keep an existing connection.
-4. The setup page is only available on the device hotspot. Before another update, check **Stock firmware** below. The updater checks image integrity but does not authenticate the publisher.
+4. Use the hotspot or pair a browser on the same LAN to change settings and upload firmware. Before another update, check **Stock firmware** below. The updater checks image integrity but does not authenticate the publisher.
 
 If initial Wi-Fi association fails for 90 seconds, the device reopens setup. With a saved network it retries normal operation after five minutes. Keep fingers off the touch pad while it calibrates at startup.
+
+## Manage over the local network
+
+Install a LAN-capable build once through the hotspot. On the same Wi-Fi subnet, visit `https://markets-xxxx.local/` using the four characters from the hotspot name. If mDNS is unavailable, use `https://` and the display’s local IPv4 address. Keep the service on a trusted LAN and do not forward port 443.
+
+1. The display generates its own self-signed certificate. The browser may show a warning. Inspect the certificate and select **Show code on display** on the pairing page. Before entering the code, compare the certificate’s SHA-256 fingerprint with both lines on the display. Stop if they differ.
+2. Enter the six-digit code within 90 seconds on the requesting device. Three incorrect attempts invalidate the code. Wait two minutes from the first request to request another.
+3. Use **Save and restart** or **Firmware update**. After restart, reload the same address. The browser keeps a secure cookie for up to one year. Only one browser is paired at a time. Choose **Unpair this browser** to revoke it. Pairing another browser replaces the previous one.
+4. Keep the hotspot as a fallback if Wi-Fi changes or the local address stops working. Stock backup and restore remain hotspot-only. A full flash dump now also contains the device’s private key.
 
 ## Back up or restore the stock app
 

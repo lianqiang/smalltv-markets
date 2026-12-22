@@ -48,6 +48,22 @@ void setupPage(const char *network, const char *password, bool saved) {
     }
 }
 
+void pairPage(const char *hostname, const char *fingerprint, uint32_t code) {
+    clear();
+    label(12, 15, "SMALLTV   /   PAIR BROWSER", Accent);
+    label(12, 38, hostname, White);
+    char text[33];
+    snprintf(text, sizeof(text), "%06u", unsigned(code));
+    label(11, 96, text, White, &FreeSansBold24pt7b);
+    label(12, 112, "One-time code   /   90 seconds", Accent);
+    canvas.drawFastHLine(12, 139, 216, Line);
+    label(12, 155, "CERTIFICATE SHA-256", Muted);
+    snprintf(text, sizeof(text), "%.32s", fingerprint);
+    label(12, 177, text, White);
+    label(12, 191, fingerprint + 32, White);
+    label(12, 218, "Only enter on your own device.", Muted);
+}
+
 static void price(char *s, float p) {
     int precision = p >= 10000 ? 1 : p >= 1 ? 2 : p >= 0.01 ? 4 : 6;
     if (p >= 10000000 || p < 0.00001f) {

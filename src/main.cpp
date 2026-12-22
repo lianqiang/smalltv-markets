@@ -2,6 +2,7 @@
 #include <Adafruit_ST7789.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include "lan.h"
 #include "screen.h"
 #include "setup.h"
 
@@ -49,6 +50,10 @@ void flushScreen() {
 }
 
 void fetchTask(void *) {
+    while (WiFi.status() != WL_CONNECTED) {
+        delay(100);
+    }
+    startLan(cfg);
     uint8_t index;
     while (true) {
         if (xQueueReceive(requests, &index, portMAX_DELAY)) {
@@ -196,6 +201,10 @@ void loop() {
         delay(2);
         return;
     }
+    if (lanUpdating()) {
+        delay(20);
+        return;
+    }
     uint32_t now = millis();
     touch(now);
     if (cfg.rotate && now - shownAt >= cfg.rotate * 1000U) {
@@ -203,6 +212,17 @@ void loop() {
     }
     const char *state = connection(now);
     poll(now, !state);
+    static bool pairing;
+    if (showLanCode()) {
+        if (!pairing) flushScreen();
+        pairing = true;
+        delay(20);
+        return;
+    }
+    if (pairing) {
+        pairing = false;
+        dirty = true;
+    }
     const Quote &q = quotes[current];
     if (!state) {
         state = q.error;

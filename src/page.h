@@ -24,8 +24,21 @@ details{margin-top:26px}summary{cursor:pointer;color:#bed2e5}output{color:#96dcf
 #replace{display:flex;gap:10px;align-items:flex-start;color:#ffc582}
 input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 #notice:not(:empty){position:sticky;bottom:10px;padding:12px 16px;background:#d6edff;color:#0a1723;border-radius:10px;display:block;margin-top:16px}
+#code{letter-spacing:.35em;text-align:center;font-size:24px;font-variant-numeric:tabular-nums}
+#pair{border:0}#pair p{margin:12px 0}
+#logout{margin-top:28px;color:#abb9c8;font-size:14px}
 </style>
 <header><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path stroke="#83dcff" stroke-width="2" d="M6 13v21M18 5v21M30 2v17"/><path stroke="#83dcff" stroke-width="6" d="M6 17v12M18 10v9M30 6v8"/></svg><h1>SmallTV Markets</h1></header>
+<section id="pair" hidden>
+<h2>Pair this browser</h2>
+<p>Request a code from your SmallTV. Pairing here signs out the previous browser.</p>
+<button id="pairStart" type="button">Show code on display</button>
+<form id="verify" hidden>
+<label>Code on your display<input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<p>Valid for 90 seconds. Before entering the code, match the SHA-256 fingerprint on the display to the certificate in your browser.</p>
+<button id="pairSubmit">Pair browser</button>
+</form></section>
+<main id="manage" hidden>
 <form id="prefs" action="/save" method="post">
 <section><h2>Wi-Fi</h2><p id="network">Connect to your 2.4 GHz network.</p>
 <label>Network name<input name="ssid" maxlength="32" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
@@ -59,13 +72,72 @@ input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 <label id="replace"><input type="checkbox" required>I understand that uploading erases the other app slot and any stock recovery copy in it.</label>
 <button class="secondary" disabled>Install firmware</button>
 </form></details>
+<button class="secondary" type="button" id="logout" hidden>Unpair this browser</button>
+</main>
 <output id="notice" role="status"></output>
 <script>
 const prefs = document.querySelector('#prefs')
 const fields = prefs.elements
 const source = document.querySelector('#source')
 const notice = document.querySelector('#notice')
-const buttons = document.querySelectorAll('button')
+const lan = location.protocol === 'https:'
+const manage = document.querySelector('#manage')
+const pair = document.querySelector('#pair')
+const pairStart = document.querySelector('#pairStart')
+const verify = document.querySelector('#verify')
+const code = document.querySelector('#code')
+const logout = document.querySelector('#logout')
+const buttons = manage.querySelectorAll('button')
+const headers = {'X-Setup': '1'}
+let timer
+function lock() {
+  clearTimeout(timer)
+  manage.hidden = true
+  prefs.reset()
+  document.querySelector('#ota').reset()
+  pair.hidden = false
+  verify.hidden = true
+  code.value = ''
+  pairStart.hidden = false
+  notice.value = ''
+}
+async function pairRequest(body) {
+  pairStart.disabled = verify.querySelector('button').disabled = true
+  notice.value = ''
+  try {
+    const response = await fetch('/pair', {method:'POST', headers, body})
+    if (response.status === 202) {
+      pairStart.hidden = true
+      verify.hidden = false
+      code.focus()
+      timer = setTimeout(lock, 90000)
+    } else if (response.ok) {
+      clearTimeout(timer)
+      await loadSettings()
+    } else {
+      notice.value = await response.text()
+    }
+  } catch {
+    notice.value = 'Could not reach your display. Please retry.'
+  } finally {
+    code.value = ''
+    pairStart.disabled = verify.querySelector('button').disabled = false
+  }
+}
+pairStart.onclick = () => pairRequest()
+verify.onsubmit = event => {
+  event.preventDefault()
+  pairRequest(code.value)
+}
+logout.onclick = async () => {
+  try {
+    const response = await fetch('/logout', {method:'POST', headers})
+    if (response.ok || response.status === 401) return lock()
+    notice.value = await response.text()
+  } catch {
+    notice.value = 'Could not unpair. Check the connection.'
+  }
+}
 let stock
 let stockBytes
 function updateFields() {
@@ -77,7 +149,11 @@ function updateFields() {
 }
 source.onchange = fields.brightness.oninput = updateFields
 async function readSettings() {
-  const response = await fetch('/settings')
+  const response = await fetch('/settings', {headers})
+  if (lan && response.status === 401) {
+    lock()
+    return
+  }
   if (!response.ok) {
     throw new Error('Settings unavailable')
   }
@@ -92,6 +168,11 @@ async function readSettings() {
 }
 async function loadSettings() {
   const config = await readSettings()
+  if (!config) return
+  pair.hidden = true
+  manage.hidden = false
+  logout.hidden = !lan
+  document.querySelector('#stock').hidden = lan
   if (config.saved) {
     document.querySelector('#network').textContent = 'Leave both fields blank to keep the saved network.'
   }
@@ -106,7 +187,7 @@ async function loadSettings() {
   }
 }
 loadSettings().catch(() => {
-  notice.value = 'Join the screen’s setup network and reload this page.'
+  notice.value = lan ? 'Check the display connection and reload.' : 'Join the screen’s setup network and reload this page.'
 })
 async function request(url, message, body, extra = {}) {
   for (const button of buttons) {
@@ -120,8 +201,9 @@ async function request(url, message, body, extra = {}) {
   notice.value = message
   try {
     const response = await fetch(url, {
-      method: body ? 'POST' : 'GET', headers: {'X-Setup': '1', ...extra}, body
+      method: body ? 'POST' : 'GET', headers: {...headers, ...extra}, body
     })
+    if (lan && response.status === 401) return lock()
     if (response.ok && !body) {
       const file = await response.blob()
       if (file.size !== stockBytes || file.type !== 'application/octet-stream') {
@@ -136,6 +218,7 @@ async function request(url, message, body, extra = {}) {
     } else {
       notice.value = await response.text()
       if (response.ok) {
+        if (lan) notice.value += ' Reload this page after the display restarts.'
         return
       }
     }
@@ -166,13 +249,27 @@ document.querySelector('#restore').onclick = () => {
 }
 prefs.onsubmit = event => {
   event.preventDefault()
-  request('/save', 'Saving…', new URLSearchParams(new FormData(prefs)))
+  const data = new FormData(prefs)
+  if (lan) {
+    request('/save', 'Saving…', JSON.stringify(Object.fromEntries(data)), {'Content-Type':'application/json'})
+  } else {
+    request('/save', 'Saving…', new URLSearchParams(data))
+  }
 }
 document.querySelector('#ota').onsubmit = event => {
   event.preventDefault()
   if (confirm('Overwrite the other app slot and restart? This removes any one-click recovery copy.')) {
-    request('/update', 'Installing… Keep power connected.', new FormData(event.target),
-      {'X-Replace-Slot': stock || 'unverified'})
+    const data = new FormData(event.target)
+    const extra = {'X-Replace-Slot': stock || 'unverified'}
+    if (lan) {
+      const file = data.get('firmware')
+      if (!file.name.endsWith('.bin') || file.name.endsWith('.factory.bin') || file.size > 0x220000) {
+        notice.value = 'Choose a SmallTV PRO app-only .bin file.'
+        return
+      }
+      extra['Content-Type'] = 'application/octet-stream'
+    }
+    request('/update', 'Installing… Keep power connected.', lan ? data.get('firmware') : data, extra)
   }
 }
 </script></html>)HTML";

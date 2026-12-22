@@ -5,6 +5,7 @@
 #include <esp_ota_ops.h>
 #include <algorithm>
 #include "setup.h"
+#include "lan.h"
 #include "screen.h"
 #include "page.h"
 
@@ -110,28 +111,36 @@ void restoreStock() {
     restart("Restarting into GeekMagic firmware.");
 }
 
-void settings() {
+}
+
+String settingsJson(const Settings &cfg) {
     StaticJsonDocument<512> json;
     String symbols;
-    for (int i = 0; i < saved->count; i++) {
+    for (int i = 0; i < cfg.count; i++) {
         if (i) {
             symbols += ", ";
         }
-        symbols += saved->symbols[i];
+        symbols += cfg.symbols[i];
     }
-    json["saved"] = bool(saved->ssid[0]);
+    json["saved"] = bool(cfg.ssid[0]);
     json["symbols"] = symbols;
-    json["bridge"] = saved->bridge;
-    json["interval"] = saved->interval;
-    json["alert"] = saved->alert;
-    json["brightness"] = saved->brightness;
-    json["rotate"] = saved->rotate;
+    json["bridge"] = cfg.bridge;
+    json["interval"] = cfg.interval;
+    json["alert"] = cfg.alert;
+    json["brightness"] = cfg.brightness;
+    json["rotate"] = cfg.rotate;
     if (const auto *stock = stockImage(otherSlot())) {
         json["stock"] = stock->version;
         json["stockBytes"] = stock->bytes;
     }
     String body;
     serializeJson(json, body);
+    return body;
+}
+
+namespace {
+void settings() {
+    String body = settingsJson(*saved);
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", body);
 }
@@ -167,45 +176,83 @@ bool privateAddress(const String &s) {
             (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31));
 }
 
-void save() {
-    if (!allowed()) {
-        return error("Reopen the setup page.");
+}
+
+const char *saveSettings(const Settings &current, JsonObjectConst fields) {
+    auto field = [&](const char *name) { return String(fields[name] | ""); };
+    for (const char *name : {"symbols", "interval", "brightness", "rotate", "alert"}) {
+        if (!fields[name].is<const char *>() || !fields[name].as<const char *>()[0]) {
+            return "Incomplete settings.";
+        }
     }
-    Settings cfg = *saved;
-    String ssid = server.arg("ssid");
-    String password = server.arg("password");
+    for (const char *name : {"interval", "brightness", "rotate", "alert"}) {
+        const char *text = fields[name];
+        char *end;
+        double value = strtod(text, &end);
+        if (*end || !isfinite(value) || value < 0 || value > 100 ||
+            (strcmp(name, "alert") && strspn(text, "0123456789") != strlen(text))) {
+            return "Check the display and alert settings.";
+        }
+    }
+    Settings cfg = current;
+    String ssid = field("ssid");
+    String password = field("password");
     if (ssid.length() || password.length() || !cfg.ssid[0]) {
         if (!ssid.length() || ssid.length() > 32 || password.length() > 64 ||
             (password.length() && password.length() < 8)) {
-            return error("Check the Wi-Fi name and password.");
+            return "Check the Wi-Fi name and password.";
         }
         memset(cfg.password, 0, sizeof(cfg.password));
         ssid.toCharArray(cfg.ssid, sizeof(cfg.ssid));
         password.toCharArray(cfg.password, sizeof(cfg.password));
     }
-    if (!parseList(server.arg("symbols"), cfg)) {
-        return error("Use 1 to 8 distinct symbols of 1 to 10 letters or digits.");
+    if (!parseList(field("symbols"), cfg)) {
+        return "Use 1 to 8 distinct symbols of 1 to 10 letters or digits.";
     }
-    String bridge = server.arg("bridge");
+    String bridge = field("bridge");
     if (bridge.length() && !privateAddress(bridge)) {
-        return error("Use a private IPv4 address for the bridge.");
+        return "Use a private IPv4 address for the bridge.";
     }
     bridge.toCharArray(cfg.bridge, sizeof(cfg.bridge));
-    int interval = server.arg("interval").toInt();
-    int brightness = server.arg("brightness").toInt();
-    int rotate = server.arg("rotate").toInt();
-    float alert = server.arg("alert").toFloat();
+    int interval = field("interval").toInt();
+    int brightness = field("brightness").toInt();
+    int rotate = field("rotate").toInt();
+    float alert = field("alert").toFloat();
     if (interval < 0 || interval > 2 || brightness < 5 || brightness > 100 ||
         !(rotate == 0 || rotate == 10 || rotate == 30 || rotate == 60) ||
         !isfinite(alert) || alert < 0 || alert > 100) {
-        return error("Check the display and alert settings.");
+        return "Check the display and alert settings.";
     }
     cfg.interval = interval;
     cfg.brightness = brightness;
     cfg.rotate = rotate;
     cfg.alert = alert;
     if (storage.putBytes("settings-v1", &cfg, sizeof(cfg)) != sizeof(cfg)) {
-        return error("Could not write settings.");
+        return "Could not write settings.";
+    }
+    return nullptr;
+}
+
+const esp_partition_t *updateSlot(const String &expected) {
+    const auto *slot = otherSlot();
+    const auto *stock = stockImage(slot);
+    return expected == (stock ? stock->version : "unverified") ? slot : nullptr;
+}
+
+namespace {
+void save() {
+    if (!allowed()) {
+        return error("Reopen the setup page.");
+    }
+    StaticJsonDocument<768> fields;
+    for (const char *name : {"ssid", "password", "symbols", "bridge", "interval", "brightness", "rotate", "alert"}) {
+        fields[name] = server.arg(name);
+    }
+    if (fields.overflowed()) {
+        return error("Settings too long.");
+    }
+    if (const char *message = saveSettings(*saved, fields.as<JsonObjectConst>())) {
+        return error(message);
     }
     restart();
 }
@@ -225,13 +272,9 @@ void receiveImage() {
     HTTPUpload &file = server.upload();
     if (file.status == UPLOAD_FILE_START) {
         cancelUpload();
-        target = otherSlot();
+        target = updateSlot(server.header("X-Replace-Slot"));
         if (file.name != "firmware" || !file.filename.endsWith(".bin") ||
             file.filename.endsWith(".factory.bin") || !target) {
-            return;
-        }
-        const auto *stock = stockImage(target);
-        if (server.header("X-Replace-Slot") != (stock ? stock->version : "unverified")) {
             return;
         }
         if (esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &upload) != ESP_OK) {
