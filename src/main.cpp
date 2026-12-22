@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Adafruit_ST7789.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include "screen.h"
 #include "setup.h"
 
@@ -15,6 +16,7 @@ bool setupMode;
 bool dirty = true;
 uint8_t current;
 uint32_t shownAt;
+uint32_t lastReconnect;
 float baseline;
 
 struct Quote {
@@ -92,6 +94,7 @@ bool alarm(const Chart &chart) {
 void poll(uint32_t now, bool ready) {
     static bool busy;
     static uint8_t next;
+    static uint8_t timeouts;
     static uint32_t lastRequest, pause;
     Result result;
     if (xQueueReceive(results, &result, 0)) {
@@ -110,6 +113,17 @@ void poll(uint32_t now, bool ready) {
             lastRequest = now;
         }
         dirty |= result.index == current;
+        // A station can stay associated even when replies no longer get through.
+        if (ready && q.error && (!strcmp(q.error, "Connect timeout") || !strcmp(q.error, "Read timeout"))) {
+            if (++timeouts == 3) {
+                timeouts = 0;
+                lastReconnect = lastRequest = now;
+                WiFi.reconnect();
+                return;
+            }
+        } else {
+            timeouts = 0;
+        }
     }
     if (!ready || busy || now - lastRequest < pause) {
         return;
@@ -122,15 +136,14 @@ void poll(uint32_t now, bool ready) {
 }
 
 const char *connection(uint32_t now) {
-    static uint32_t tried;
     static bool joined;
     if (WiFi.status() != WL_CONNECTED) {
         if (!joined && now > 90000) {
             requestSetup();
         }
-        if (now - tried > 15000) {
+        if (now - lastReconnect > 15000) {
             WiFi.reconnect();
-            tried = now;
+            lastReconnect = now;
         }
         return joined ? "Wi-Fi offline" : "Joining Wi-Fi";
     }
@@ -165,6 +178,8 @@ void setup() {
     // Keep the radio awake for replies during TLS handshakes.
     WiFi.setSleep(false);
     WiFi.mode(WIFI_STA);
+    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
     WiFi.setAutoReconnect(true);
     WiFi.begin(cfg.ssid, cfg.password);
     configTime(0, 0, "time.cloudflare.com", "pool.ntp.org", "time.google.com");
