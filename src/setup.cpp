@@ -283,13 +283,14 @@ void requestSetup() {
 void startSetup(Settings &cfg) {
     saved = &cfg;
     WiFi.mode(WIFI_AP);
-    char name[20], pass[13];
+    char name[20], pass[9];
     snprintf(name, sizeof(name), "Markets-%04X", unsigned(ESP.getEfuseMac() >> 32));
-    const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    for (int i = 0; i < 12; i++) {
-        pass[i] = alphabet[esp_random() % 32];
-    }
-    pass[12] = 0;
+    constexpr uint32_t codes = 100000000;
+    uint32_t value;
+    do {
+        value = esp_random();
+    } while (value >= UINT32_MAX - UINT32_MAX % codes);
+    snprintf(pass, sizeof(pass), "%08u", unsigned(value % codes));
     if (!WiFi.softAP(name, pass, 1, false, 1)) {
         delay(2000);
         ESP.restart();

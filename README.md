@@ -34,7 +34,7 @@ When ready, use **System → Firmware Update** in the stock web interface and se
 
 ## Set up and use
 
-1. Join the **Markets-XXXX** Wi-Fi network with the random password shown on the display. Stay connected even if your phone warns that the network has no internet.
+1. Join the **Markets-XXXX** Wi-Fi network with the random 8-digit password on the display. Include any leading zeros. Each setup session generates a new password. Stay connected even if your phone warns that the network has no internet.
 2. Open <http://192.168.4.1/>. Enter your 2.4 GHz network and up to eight comma-separated symbols without the USDT suffix. Save to restart. The device needs DNS and NTP as well as access to the selected feed.
 3. Tap the top to advance. Hold for three seconds to restart in setup mode. You can change brightness, cycle time, alerts and the data source here. Leave both network fields blank to keep an existing connection.
 4. The setup page is only available on the device hotspot. Before another update, check **Stock firmware** below. The updater checks image integrity but does not authenticate the publisher.
