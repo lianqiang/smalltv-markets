@@ -3,6 +3,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include <esp_wifi.h>
 #include <algorithm>
 #include "setup.h"
 #include "lan.h"
@@ -113,8 +114,8 @@ void restoreStock() {
 
 }
 
-String settingsJson(const Settings &cfg) {
-    StaticJsonDocument<512> json;
+String settingsJson(const Settings &cfg, bool lan) {
+    StaticJsonDocument<640> json;
     String symbols;
     for (int i = 0; i < cfg.count; i++) {
         if (i) {
@@ -129,6 +130,17 @@ String settingsJson(const Settings &cfg) {
     json["alert"] = cfg.alert;
     json["brightness"] = cfg.brightness;
     json["rotate"] = cfg.rotate;
+    wifi_ap_record_t ap{};
+    if (lan && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        const auto *mac = ap.bssid;
+        char bssid[18];
+        snprintf(bssid, sizeof(bssid), "%02X:%02X:%02X:%02X:%02X:%02X",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        auto wifi = json.createNestedObject("wifi");
+        wifi["rssi"] = ap.rssi;
+        wifi["channel"] = ap.primary;
+        wifi["bssid"] = bssid;
+    }
     if (const auto *stock = stockImage(otherSlot())) {
         json["stock"] = stock->version;
         json["stockBytes"] = stock->bytes;

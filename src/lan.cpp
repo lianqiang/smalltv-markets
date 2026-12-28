@@ -189,7 +189,7 @@ esp_err_t handle(httpd_req_t *r) {
     if (!strcmp(r->uri, "/pair")) return pairBrowser(r, peer);
     if (!authorized(r)) return reply(r, "401 Unauthorized", "Pair this browser first.");
     if (!strcmp(r->uri, "/settings")) {
-        return reply(r, "200 OK", settingsJson(*settings).c_str(), "application/json");
+        return reply(r, "200 OK", settingsJson(*settings, true).c_str(), "application/json");
     }
     if (!strcmp(r->uri, "/logout")) {
         if (!store.remove("browser")) return reply(r, "500 Internal Server Error", "Could not unpair.");

@@ -50,6 +50,8 @@ Install a LAN-capable build once through the hotspot. On the same Wi-Fi subnet, 
 3. Use **Save and restart** or **Firmware update**. After restart, reload the same address. The browser keeps a secure cookie for up to one year. Only one browser is paired at a time. Choose **Unpair this browser** to revoke it. Pairing another browser replaces the previous one.
 4. Keep the hotspot as a fallback if Wi-Fi changes or the local address stops working. Stock backup and restore remain hotspot-only. A full flash dump now also contains the device’s private key.
 
+The paired **Wi-Fi** panel shows signal strength in dBm, the channel and the connected access point's radio address (BSSID). Select **Refresh** to check the current connection without losing edits. On a mesh network, use **Name node** to label a BSSID in this browser. Names are local to the page address and stay in the browser until cleared. To remove a name, choose **Rename** and leave it blank.
+
 ## Back up or restore the stock app
 
 Install this build directly from the vendor updater to keep the current stock app in the other OTA slot. The feature is accessible only after Markets boots. It cannot rescue a failed first boot.

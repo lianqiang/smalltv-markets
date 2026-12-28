@@ -26,6 +26,15 @@ input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 #notice:not(:empty){position:sticky;bottom:10px;padding:12px 16px;background:#d6edff;color:#0a1723;border-radius:10px;display:block;margin-top:16px}
 #code{letter-spacing:.35em;text-align:center;font-size:24px;font-variant-numeric:tabular-nums}
 #pair{border:0}#pair p{margin:12px 0}
+#wifi:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 6px;margin:12px 0 16px;padding:14px;background:#111e2b;border-radius:10px;font-size:14px;color:#abb9c8}
+#wifi button{width:auto;margin:0;padding:7px 9px;font-size:14px}
+#signal{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+#signal strong{color:#f4f8fc;font-size:17px;white-space:nowrap}
+#bars{display:flex;align-items:end;gap:2px}
+#bars i{width:4px;border-radius:1px;background:#344252}
+#bars .on{background:#84dcff}
+#node{overflow-wrap:anywhere}
+#bssid{display:block;color:#f4f8fc;margin-top:3px}
 #logout{margin-top:28px;color:#abb9c8;font-size:14px}
 </style>
 <header><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path stroke="#83dcff" stroke-width="2" d="M6 13v21M18 5v21M30 2v17"/><path stroke="#83dcff" stroke-width="6" d="M6 17v12M18 10v9M30 6v8"/></svg><h1>SmallTV Markets</h1></header>
@@ -39,8 +48,15 @@ input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 <button id="pairSubmit">Pair browser</button>
 </form></section>
 <main id="manage" hidden>
+<h2>Wi-Fi</h2>
+<div id="wifi" hidden>
+<div id="signal" role="status"><span id="bars" aria-hidden="true"></span><strong id="rssi"></strong><span id="channel"></span></div>
+<button type="button" class="secondary" id="refreshWifi">Refresh</button>
+<div id="node"><span id="nodeTitle"></span><code id="bssid"></code></div>
+<button type="button" class="secondary" id="nameNode">Name node</button>
+</div>
 <form id="prefs" action="/save" method="post">
-<section><h2>Wi-Fi</h2><p id="network">Connect to your 2.4 GHz network.</p>
+<section><p id="network">Connect to your 2.4 GHz network.</p>
 <label>Network name<input name="ssid" maxlength="32" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
 <label>Password<input name="password" type="password" maxlength="64" autocomplete="new-password"></label></section>
 <section><h2>Watchlist</h2>
@@ -87,9 +103,60 @@ const pairStart = document.querySelector('#pairStart')
 const verify = document.querySelector('#verify')
 const code = document.querySelector('#code')
 const logout = document.querySelector('#logout')
+const refreshWifi = document.querySelector('#refreshWifi')
+const nameNode = document.querySelector('#nameNode')
+const bssid = document.querySelector('#bssid')
 const buttons = manage.querySelectorAll('button')
 const headers = {'X-Setup': '1'}
 let timer
+function showNode(name) {
+  document.querySelector('#nodeTitle').textContent = name ? 'Mesh node · ' + name : 'Mesh node (BSSID)'
+  nameNode.textContent = name ? 'Rename' : 'Name node'
+}
+nameNode.onclick = () => {
+  const key = 'node:' + bssid.textContent
+  try {
+    const name = prompt('Name this node in this browser. Leave blank to remove its name.', localStorage.getItem(key) || '')
+    if (name === null) return
+    if (name.trim()) localStorage.setItem(key, name.trim())
+    else localStorage.removeItem(key)
+    showNode(name.trim())
+  } catch {
+    notice.value = 'Could not save the node name in this browser.'
+  }
+}
+function showWifi(wifi) {
+  document.querySelector('#wifi').hidden = false
+  document.querySelector('#rssi').textContent = wifi ? wifi.rssi + ' dBm' : 'Signal unavailable'
+  document.querySelector('#channel').textContent = wifi ? 'Channel ' + wifi.channel : ''
+  document.querySelector('#node').hidden = nameNode.hidden = !wifi
+  bssid.textContent = wifi ? wifi.bssid : ''
+  const bars = document.querySelector('#bars')
+  bars.replaceChildren()
+  if (!wifi) return
+  for (const threshold of [-128, -80, -70, -60]) {
+    const bar = document.createElement('i')
+    bar.style.height = (bars.childElementCount + 1) * 4 + 'px'
+    if (wifi.rssi >= threshold) bar.className = 'on'
+    bars.append(bar)
+  }
+  try {
+    showNode(localStorage.getItem('node:' + wifi.bssid))
+  } catch {
+    showNode('')
+    nameNode.hidden = true
+  }
+}
+refreshWifi.onclick = async () => {
+  refreshWifi.disabled = true
+  try {
+    await loadSettings(true)
+  } catch {
+    showWifi()
+  } finally {
+    refreshWifi.disabled = logout.disabled
+  }
+}
 function lock() {
   clearTimeout(timer)
   manage.hidden = true
@@ -170,7 +237,7 @@ async function readSettings() {
   document.querySelector('#recovery').hidden = !stock
   return config
 }
-async function loadSettings() {
+async function loadSettings(wifiOnly = false) {
   let config
   try {
     config = await readSettings()
@@ -180,6 +247,8 @@ async function loadSettings() {
     config = await readSettings()
   }
   if (!config) return
+  if (lan) showWifi(config.wifi)
+  if (wifiOnly) return
   notice.value = ''
   pair.hidden = true
   manage.hidden = false
