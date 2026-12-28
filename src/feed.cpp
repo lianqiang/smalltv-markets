@@ -5,6 +5,14 @@
 #include "market.h"
 #include "root.h"
 
+static char delimiter(Stream &stream) {
+    char c;
+    while (stream.readBytes(&c, 1)) {
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return c;
+    }
+    return 0;
+}
+
 const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out, int &tls) {
     const bool bridge = cfg.bridge[0];
     String symbol(cfg.symbols[index]);
@@ -58,12 +66,25 @@ const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out, int &tls)
         if (code >= 500) return "Server error";
         return code < 0 ? "Transfer failed" : "HTTP error";
     }
-    DynamicJsonDocument json(18432);
-    if (deserializeJson(json, http.getStream())) {
-        return "Invalid response";
-    }
-    if (!parseBars(json.as<JsonArrayConst>(), bridge, time(nullptr), Seconds[cfg.interval], out)) {
+    // ArduinoJson stops at each row's closing bracket and reuses the same pool.
+    Stream &stream = http.getStream();
+    if (delimiter(stream) != '[') return "Invalid response";
+    StaticJsonDocument<768> row;
+    Chart next{};
+    const uint32_t periodSeconds = Seconds[cfg.interval];
+    const uint32_t now = time(nullptr);
+    char separator;
+    do {
+        if (deserializeJson(row, stream)) return "Invalid response";
+        if (!appendBar(row.as<JsonArrayConst>(), bridge, now, periodSeconds, next)) {
+            return "Stale or bad data";
+        }
+        separator = delimiter(stream);
+    } while (separator == ',');
+    if (separator != ']') return "Invalid response";
+    if (next.count < 2 || next.expired(time(nullptr), periodSeconds)) {
         return "Stale or bad data";
     }
+    out = next;
     return nullptr;
 }

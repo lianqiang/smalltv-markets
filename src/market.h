@@ -75,40 +75,29 @@ inline bool readNumber(JsonVariantConst field, float &value) {
 }
 
 // Binance sends quote volume at index 7. The bridge returns it at index 5.
-inline bool parseBars(JsonArrayConst rows, bool bridge, uint32_t now, uint32_t period, Chart &out) {
-    out.count = 0;
-    if (rows.size() < 2 || rows.size() > BarCount) {
+inline bool appendBar(JsonArrayConst row, bool bridge, uint32_t now, uint32_t period, Chart &next) {
+    const int volumeIndex = bridge ? 5 : 7;
+    if (next.count >= BarCount || row.size() <= size_t(volumeIndex) || !row[0].is<uint64_t>()) {
         return false;
     }
-    Chart next{};
-    for (JsonArrayConst row : rows) {
-        const int volumeIndex = bridge ? 5 : 7;
-        if (row.size() <= size_t(volumeIndex) || !row[0].is<uint64_t>()) {
-            return false;
-        }
-        const uint64_t ms = row[0].as<uint64_t>();
-        if (!ms || ms > uint64_t(now + 60) * 1000 || ms % 1000) {
-            return false;
-        }
-        const uint32_t start = ms / 1000;
-        if (next.count && start != next.start + period) {
-            return false;
-        }
-        Candle b;
-        if (!readNumber(row[1], b.open) || !readNumber(row[2], b.high) || !readNumber(row[3], b.low) ||
-            !readNumber(row[4], b.close) || !readNumber(row[volumeIndex], b.volume)) {
-            return false;
-        }
-        if (b.low <= 0 || b.low > b.open || b.low > b.close ||
-            b.high < b.open || b.high < b.close || b.volume < 0) {
-            return false;
-        }
-        next.bars[next.count++] = b;
-        next.start = start;
-    }
-    if (next.expired(now, period)) {
+    const uint64_t ms = row[0].as<uint64_t>();
+    if (!ms || ms > uint64_t(now + 60) * 1000 || ms % 1000) {
         return false;
     }
-    out = next;
+    const uint32_t start = ms / 1000;
+    if (next.count && start != next.start + period) {
+        return false;
+    }
+    Candle b;
+    if (!readNumber(row[1], b.open) || !readNumber(row[2], b.high) || !readNumber(row[3], b.low) ||
+        !readNumber(row[4], b.close) || !readNumber(row[volumeIndex], b.volume)) {
+        return false;
+    }
+    if (b.low <= 0 || b.low > b.open || b.low > b.close ||
+        b.high < b.open || b.high < b.close || b.volume < 0) {
+        return false;
+    }
+    next.bars[next.count++] = b;
+    next.start = start;
     return true;
 }
