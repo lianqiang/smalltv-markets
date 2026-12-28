@@ -10,7 +10,7 @@ These are snapshots from the firmware renderer using recorded market data. **Exp
 
 - The default watchlist is BTC, ETH, TSLA and XAU. Prices come from [Binance USDⓈ-M futures](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data) over HTTPS. These are USDT perpetual contracts, including the stock and gold tickers. No account or key is needed for this feed.
 - The large price is the latest candle close. The percentage runs from the first visible open to the latest close. The chart holds up to 32 candles of 15 minutes, 1 hour or 4 hours. The dashed line marks the latest close. The bars below show quote volume.
-- The display polls one symbol every five seconds in rotation. Four symbols each refresh about every 20 seconds. Feed errors appear in the footer. STALE means the displayed quote is old.
+- The display polls one symbol every five seconds in rotation. Four symbols each refresh about every 20 seconds. A single timeout or TLS memory allocation failure gets one retry on the next poll. Feed errors appear in the footer. STALE means the displayed quote is old.
 - A move of 2% in either direction from the current candle open brings that symbol forward once per candle. Adjust the threshold or set it to zero to disable alerts. Alerts are local and sampled at refresh time.
 
 ## Build

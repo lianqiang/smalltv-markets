@@ -2,6 +2,7 @@
 #include <Adafruit_ST7789.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <mbedtls/ssl.h>
 #include "diagnostics.h"
 #include "lan.h"
 #include "screen.h"
@@ -33,18 +34,16 @@ struct Result {
     uint8_t index;
     Chart chart;
     const char *error;
+    int tls;
 };
 QueueHandle_t requests, results;
 
 void flushScreen() {
     uint16_t row[240];
-    const uint8_t *p = screen::canvas.getBuffer();
     display.startWrite();
     display.setAddrWindow(0, 0, 240, 240);
     for (int y = 0; y < 240; ++y) {
-        for (int x = 0; x < 240; ++x) {
-            row[x] = screen::palette[*p++];
-        }
+        screen::readRow(y, row);
         display.writePixels(row, 240);
     }
     display.endWrite();
@@ -60,9 +59,8 @@ void fetchTask(void *) {
         if (xQueueReceive(requests, &index, portMAX_DELAY)) {
             Result result{};
             result.index = index;
-            int tls = 0;
-            result.error = fetchChart(cfg, index, result.chart, tls);
-            recordFeed(result.error, tls);
+            result.error = fetchChart(cfg, index, result.chart, result.tls);
+            recordFeed(result.error, result.tls);
             xQueueSend(results, &result, portMAX_DELAY);
         }
     }
@@ -101,6 +99,7 @@ bool alarm(const Chart &chart) {
 
 void poll(uint32_t now, bool ready) {
     static bool busy;
+    static bool retrying;
     static uint8_t next;
     static uint8_t timeouts;
     static uint32_t lastRequest, pause;
@@ -110,11 +109,13 @@ void poll(uint32_t now, bool ready) {
         bool timeout = ready && result.error &&
             (!strcmp(result.error, "Connect timeout") || !strcmp(result.error, "Read timeout"));
         timeouts = timeout ? timeouts + 1 : 0;
-        if (timeouts == 1) {
+        if (!retrying && (timeouts == 1 || (ready && result.tls == MBEDTLS_ERR_SSL_ALLOC_FAILED))) {
             // Retry this symbol once without changing its last successful update time.
+            retrying = true;
             next = result.index;
             return;
         }
+        retrying = false;
         Quote &q = quotes[result.index];
         q.error = result.error;
         if (!q.error) {

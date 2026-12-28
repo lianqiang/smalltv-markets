@@ -7,7 +7,31 @@
 #include <cstdio>
 
 namespace screen {
-GFXcanvas8 canvas(240, 240);
+// Two palette indices per byte leave room for simultaneous HTTPS connections.
+static_assert(sizeof(palette) / sizeof(palette[0]) <= 16, "Palette exceeds 4 bits");
+class Canvas : public Adafruit_GFX {
+public:
+    Canvas() : Adafruit_GFX(240, 240) {}
+    uint8_t pixels[240][120];
+
+    void drawPixel(int16_t x, int16_t y, uint16_t color) override {
+        if (x < 0 || x >= 240 || y < 0 || y >= 240) return;
+        uint8_t &pair = pixels[y][x / 2];
+        pair = (x & 1) ? (pair & 0xf0) | color : (pair & 0x0f) | (color << 4);
+    }
+
+    void fillScreen(uint16_t color) override {
+        memset(pixels, (color << 4) | color, sizeof(pixels));
+    }
+};
+static Canvas canvas;
+
+void readRow(int y, uint16_t *row) {
+    for (uint8_t pair : canvas.pixels[y]) {
+        *row++ = palette[pair >> 4];
+        *row++ = palette[pair & 0x0f];
+    }
+}
 
 static int width(const char *s, const GFXfont *font) {
     canvas.setFont(font);

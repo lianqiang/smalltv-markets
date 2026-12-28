@@ -11,7 +11,7 @@ constexpr uint16_t palette[] = {
     0x09a5, 0x40e5, 0x1926, 0x63d2
 };
 
-extern GFXcanvas8 canvas;
+void readRow(int y, uint16_t *row);
 void setupPage(const char *network, const char *password, bool saved);
 void pairPage(const char *hostname, const char *fingerprint, uint32_t code);
 void market(const Settings &cfg, int index, const Chart &chart, const char *status, bool alert);
