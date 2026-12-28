@@ -104,6 +104,14 @@ void poll(uint32_t now, bool ready) {
     Result result;
     if (xQueueReceive(results, &result, 0)) {
         busy = false;
+        bool timeout = ready && result.error &&
+            (!strcmp(result.error, "Connect timeout") || !strcmp(result.error, "Read timeout"));
+        timeouts = timeout ? timeouts + 1 : 0;
+        if (timeouts == 1) {
+            // Retry this symbol once without changing its last successful update time.
+            next = result.index;
+            return;
+        }
         Quote &q = quotes[result.index];
         q.error = result.error;
         if (!q.error) {
@@ -119,15 +127,11 @@ void poll(uint32_t now, bool ready) {
         }
         dirty |= result.index == current;
         // A station can stay associated even when replies no longer get through.
-        if (ready && q.error && (!strcmp(q.error, "Connect timeout") || !strcmp(q.error, "Read timeout"))) {
-            if (++timeouts == 3) {
-                timeouts = 0;
-                lastReconnect = lastRequest = now;
-                WiFi.reconnect();
-                return;
-            }
-        } else {
+        if (timeouts == 3) {
             timeouts = 0;
+            lastReconnect = lastRequest = now;
+            WiFi.reconnect();
+            return;
         }
     }
     if (!ready || busy || now - lastRequest < pause) {
