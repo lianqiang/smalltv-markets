@@ -2,11 +2,12 @@
 #include <Adafruit_ST7789.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include "diagnostics.h"
 #include "lan.h"
 #include "screen.h"
 #include "setup.h"
 
-const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out);
+const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out, int &tls);
 
 namespace {
 constexpr int Touch = 32;
@@ -59,7 +60,9 @@ void fetchTask(void *) {
         if (xQueueReceive(requests, &index, portMAX_DELAY)) {
             Result result{};
             result.index = index;
-            result.error = fetchChart(cfg, index, result.chart);
+            int tls = 0;
+            result.error = fetchChart(cfg, index, result.chart, tls);
+            recordFeed(result.error, tls);
             xQueueSend(results, &result, portMAX_DELAY);
         }
     }
@@ -184,6 +187,7 @@ void setup() {
         baseline += touchRead(Touch) / 24.0f;
         delay(10);
     }
+    startDiagnostics();
     // Keep the radio awake for replies during TLS handshakes.
     WiFi.setSleep(false);
     WiFi.mode(WIFI_STA);

@@ -5,7 +5,7 @@
 #include "market.h"
 #include "root.h"
 
-const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out) {
+const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out, int &tls) {
     const bool bridge = cfg.bridge[0];
     String symbol(cfg.symbols[index]);
     String period(Intervals[cfg.interval]);
@@ -46,6 +46,7 @@ const char *fetchChart(const Settings &cfg, uint8_t index, Chart &out) {
             // HTTPClient groups DNS, TCP and TLS failures under this one code.
             char buf[64];
             const int err = secure.lastError(buf, sizeof(buf));
+            if (err < -1) tls = err;
             if (err == 0) return "DNS failed";
             if (err == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) return "TLS cert failed";
             if (err < -1) return "TLS handshake failed";

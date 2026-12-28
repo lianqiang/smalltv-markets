@@ -52,6 +52,8 @@ Install a LAN-capable build once through the hotspot. On the same Wi-Fi subnet, 
 
 The paired **Wi-Fi** panel shows signal strength in dBm, the channel and the connected access point's radio address (BSSID). Select **Refresh** to check the current connection without losing edits. On a mesh network, use **Name node** to label a BSSID in this browser. Names are local to the page address and stay in the browser until cleared. To remove a name, choose **Rename** and leave it blank.
 
+**Connection diagnostics** shows a snapshot of successful quotes, failed attempts (including retries), Wi-Fi disconnects and failed memory allocations. The latest error stays visible after recovery. Times are relative to the last refresh. The display keeps these counters in RAM until it restarts.
+
 ## Back up or restore the stock app
 
 Install this build directly from the vendor updater to keep the current stock app in the other OTA slot. The feature is accessible only after Markets boots. It cannot rescue a failed first boot.

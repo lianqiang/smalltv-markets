@@ -35,6 +35,8 @@ input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 #bars .on{background:#84dcff}
 #node{overflow-wrap:anywhere}
 #bssid{display:block;color:#f4f8fc;margin-top:3px}
+#diagnostics{margin:0 0 16px;font-size:14px}
+#diagnostics p{white-space:pre-line;line-height:1.65;font-variant-numeric:tabular-nums}
 #logout{margin-top:28px;color:#abb9c8;font-size:14px}
 </style>
 <header><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path stroke="#83dcff" stroke-width="2" d="M6 13v21M18 5v21M30 2v17"/><path stroke="#83dcff" stroke-width="6" d="M6 17v12M18 10v9M30 6v8"/></svg><h1>SmallTV Markets</h1></header>
@@ -55,6 +57,7 @@ input[type=checkbox]{margin:3px 0 0;width:18px;height:18px;flex:none}
 <div id="node"><span id="nodeTitle"></span><code id="bssid"></code></div>
 <button type="button" class="secondary" id="nameNode">Name node</button>
 </div>
+<details id="diagnostics" hidden><summary>Connection diagnostics</summary><p></p></details>
 <form id="prefs" action="/save" method="post">
 <section><p id="network">Connect to your 2.4 GHz network.</p>
 <label>Network name<input name="ssid" maxlength="32" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
@@ -125,7 +128,7 @@ nameNode.onclick = () => {
     notice.value = 'Could not save the node name in this browser.'
   }
 }
-function showWifi(wifi) {
+function showWifi(wifi, diag) {
   document.querySelector('#wifi').hidden = false
   document.querySelector('#rssi').textContent = wifi ? wifi.rssi + ' dBm' : 'Signal unavailable'
   document.querySelector('#channel').textContent = wifi ? 'Channel ' + wifi.channel : ''
@@ -133,6 +136,24 @@ function showWifi(wifi) {
   bssid.textContent = wifi ? wifi.bssid : ''
   const bars = document.querySelector('#bars')
   bars.replaceChildren()
+  const details = document.querySelector('#diagnostics')
+  details.hidden = !diag
+  if (diag) {
+    const signal = rssi => rssi ? ' · ' + rssi + ' dBm' : ''
+    const tls = diag.tls ? ' · TLS ' + diag.tls : ''
+    details.querySelector('p').textContent = [
+      'Snapshot at ' + diag.uptime + 's since boot',
+      'Quotes received ' + diag.ok + (diag.ok ? ' · last ' + diag.okAge + 's ago' : ''),
+      'Feed errors ' + diag.errors,
+      diag.errors && diag.error + tls + signal(diag.errorRssi) + ' · ' + diag.errorAge + 's ago',
+      'Wi-Fi disconnects ' + diag.disconnects,
+      diag.disconnects && 'Reason ' + diag.reason + signal(diag.rssi) + ' · ' + diag.disconnectAge + 's ago',
+      'Failed allocations ' + diag.failed,
+      diag.failed && diag.bytes + ' B requested · ' + diag.allocAge + 's ago',
+      'Minimum free heap ' + diag.min + ' B',
+      'Largest free block ' + diag.largest + ' B'
+    ].filter(Boolean).join('\n')
+  }
   if (!wifi) return
   for (const threshold of [-128, -80, -70, -60]) {
     const bar = document.createElement('i')
@@ -247,7 +268,7 @@ async function loadSettings(wifiOnly = false) {
     config = await readSettings()
   }
   if (!config) return
-  if (lan) showWifi(config.wifi)
+  if (lan) showWifi(config.wifi, config.diag)
   if (wifiOnly) return
   notice.value = ''
   pair.hidden = true

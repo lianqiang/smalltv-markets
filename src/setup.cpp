@@ -5,6 +5,7 @@
 #include <esp_ota_ops.h>
 #include <esp_wifi.h>
 #include <algorithm>
+#include "diagnostics.h"
 #include "setup.h"
 #include "lan.h"
 #include "screen.h"
@@ -115,7 +116,7 @@ void restoreStock() {
 }
 
 String settingsJson(const Settings &cfg, bool lan) {
-    StaticJsonDocument<640> json;
+    StaticJsonDocument<1280> json;
     String symbols;
     for (int i = 0; i < cfg.count; i++) {
         if (i) {
@@ -130,6 +131,7 @@ String settingsJson(const Settings &cfg, bool lan) {
     json["alert"] = cfg.alert;
     json["brightness"] = cfg.brightness;
     json["rotate"] = cfg.rotate;
+    if (lan) addDiagnostics(json.createNestedObject("diag"));
     wifi_ap_record_t ap{};
     if (lan && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
         const auto *mac = ap.bssid;
