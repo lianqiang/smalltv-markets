@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <mbedtls/ssl.h>
+#include <mbedtls/x509.h>
 #include "diagnostics.h"
 #include "lan.h"
 #include "screen.h"
@@ -109,7 +110,9 @@ void poll(uint32_t now, bool ready) {
         bool timeout = ready && result.error &&
             (!strcmp(result.error, "Connect timeout") || !strcmp(result.error, "Read timeout"));
         timeouts = timeout ? timeouts + 1 : 0;
-        if (!retrying && (timeouts == 1 || (ready && result.tls == MBEDTLS_ERR_SSL_ALLOC_FAILED))) {
+        bool allocationFailed = result.tls == MBEDTLS_ERR_SSL_ALLOC_FAILED ||
+                                result.tls == MBEDTLS_ERR_X509_ALLOC_FAILED;
+        if (!retrying && (timeouts == 1 || (ready && allocationFailed))) {
             // Retry this symbol once without changing its last successful update time.
             retrying = true;
             next = result.index;
